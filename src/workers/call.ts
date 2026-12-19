@@ -3,11 +3,13 @@ import type { Duplex } from 'node:stream';
 import type WebSocket from 'ws';
 import { WebSocketServer } from 'ws';
 import { safeLog } from '../logger.js';
+import { twilioCallbackOrigin } from './callback-origin.js';
 import { CallSession } from './call-session.js';
 
 export interface CallWorkerConfig {
   port: number;
   apiBaseUrl: string;
+  callbackOrigin: string | null;
   internalApiKey: string;
   openaiApiKey: string;
   openaiModel: string;
@@ -79,6 +81,7 @@ export function handleNewTwilioConnection(
         storeName,
         callerPhone,
         apiBaseUrl: config.apiBaseUrl,
+        callbackOrigin: config.callbackOrigin,
         internalApiKey: config.internalApiKey,
         openaiApiKey: config.openaiApiKey,
         openaiModel: config.openaiModel,
@@ -127,6 +130,7 @@ async function main(): Promise<void> {
   const config: CallWorkerConfig = {
     port,
     apiBaseUrl: readEnvOrThrow('API_BASE_URL'),
+    callbackOrigin: twilioCallbackOrigin(process.env),
     internalApiKey: readEnvOrThrow('INTERNAL_API_KEY'),
     openaiApiKey: readEnvOrThrow('OPENAI_API_KEY'),
     openaiModel: process.env.OPENAI_REALTIME_MODEL ?? 'gpt-4o-realtime-preview',

@@ -1,6 +1,10 @@
 import type { CallSession, MenuItem, Order, OrderEvent, OrderItemInput, OrderStatus, OutboxEvent, OutboxStatus, Store, StoreMode } from '../types.js';
 import type { AuthCredentialRecord } from '../auth/types.js';
 
+export class StoreClosedError extends Error {
+  constructor() { super('The restaurant is closed. No order was placed.'); }
+}
+
 export interface CreateOrderInput {
   storeId: string;
   customerName: string;

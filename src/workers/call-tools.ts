@@ -28,14 +28,9 @@ export class CallToolHandler {
         default:
           return JSON.stringify({ error: `unknown tool: ${toolName}` });
       }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'unknown error';
-      safeLog('error', 'tool_call_failed', {
-        callSid: this.config.callSid,
-        tool: toolName,
-        error: message
-      });
-      return JSON.stringify({ error: message });
+    } catch {
+      safeLog('error', 'tool_call_failed', { callSid: this.config.callSid, tool: toolName });
+      return JSON.stringify({ error: 'The requested action could not be completed.' });
     }
   }
 
@@ -53,6 +48,7 @@ export class CallToolHandler {
   private async apiPost(path: string, body: unknown): Promise<unknown> {
     const res = await fetch(`${this.config.apiBaseUrl}${path}`, {
       method: 'POST',
+      signal: AbortSignal.timeout(5000),
       headers: {
         'x-internal-api-key': this.config.internalApiKey,
         'Content-Type': 'application/json',
@@ -61,6 +57,12 @@ export class CallToolHandler {
       },
       body: JSON.stringify(body)
     });
+    if (path === '/api/internal/orders' && res.status === 409) {
+      const response = await res.json();
+      if (response?.error?.code === 'STORE_CLOSED') {
+        return { error: 'STORE_CLOSED', message: 'The restaurant has closed. No order was placed.' };
+      }
+    }
     if (!res.ok) throw new Error(`API ${path} returned ${res.status}`);
     return res.json();
   }
@@ -91,6 +93,19 @@ export class CallToolHandler {
       items
     });
     return JSON.stringify(data);
+  }
+
+  async reportRedirectFailure(kind: 'transfer' | 'error_redirect', category: string, status?: number): Promise<void> {
+    try {
+      await this.apiPost('/api/internal/call-events', {
+        store_id: this.config.storeId,
+        call_id: this.config.callSid,
+        event_type: kind === 'transfer' ? 'CallHandoffFailed' : 'CallFallbackFailed',
+        payload: { category, status }
+      });
+    } catch {
+      safeLog('error', 'call_failure_event_unavailable', { callSid: this.config.callSid, kind });
+    }
   }
 
   private async transferToStaff(argsJson: string): Promise<string> {

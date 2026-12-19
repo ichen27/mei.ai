@@ -4,7 +4,7 @@ import { createApp } from './app.js';
 import { RealtimeGateway } from './realtime/gateway.js';
 import { handleNewTwilioConnection, type CallWorkerConfig } from './workers/call.js';
 import type { CallSession } from './workers/call-session.js';
-import { safeLog } from './logger.js';
+import { twilioCallbackOrigin } from './workers/callback-origin.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const realtimeGateway = new RealtimeGateway();
@@ -15,6 +15,7 @@ const server = createServer(app);
 const callWorkerConfig: CallWorkerConfig = {
   port,
   apiBaseUrl: `http://localhost:${port}`,
+  callbackOrigin: twilioCallbackOrigin(process.env),
   internalApiKey: process.env.INTERNAL_API_KEY ?? '',
   openaiApiKey: process.env.OPENAI_API_KEY ?? '',
   openaiModel: process.env.OPENAI_REALTIME_MODEL ?? 'gpt-4o-realtime-preview',

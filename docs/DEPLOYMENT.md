@@ -60,6 +60,14 @@ This is distinct from the demo and requires further live validation.
 - Verify authentication on staff/internal routes and provider signatures/media admission before exposing telephone endpoints.
 - Test a real confirmation, duplicate callback, disconnect, unavailable item, and staff transfer with synthetic calls before customer traffic.
 
+### Telephone callbacks
+
+When Twilio credentials are configured, set `TWILIO_CALLBACK_ORIGIN` on the server and any standalone worker to the public HTTPS origin serving the API, for example `https://voice.example.com`. Use a DNS name without a path, credentials, query or fragment. Verify externally that the provider can reach the TwiML endpoints before enabling calls. Startup validates the origin format only.
+
+The integrated media stream uses that same host by default. If media runs separately, set `CALL_WORKER_HOST` on the API to the public media hostname and set `API_BASE_URL` on the worker to the internal API address. Staff and demo development without Twilio credentials requires no callback origin.
+
+Check staff alerts and call logs for `CallHandoffFailed` and `CallFallbackFailed`. An accepted redirect means the provider accepted the request. It does not confirm that a staff member answered.
+
 Local development:
 
 ```bash

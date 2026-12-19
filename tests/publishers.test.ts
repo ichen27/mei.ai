@@ -147,3 +147,17 @@ describe('outbox publisher factory', () => {
     expect(headers['x-internal-api-key']).toBe('internal-secret');
   });
 });
+
+it('does not write the call event payload to stdout', async () => {
+  process.env.OUTBOX_PUBLISH_TRANSPORT = 'stdout';
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  await createOutboxPublisher().publish({
+    ...sampleEvent('CallHandoffRequested'),
+    aggregateId: 'call-CAfixture',
+    payload: { callerPhone: '+15555550100', reason: 'private fixture text' }
+  });
+  expect(JSON.parse(log.mock.calls[0]![0])).toMatchObject({
+    aggregate_id: 'call-CAfixture', event_type: 'CallHandoffRequested', payload: {}
+  });
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/15555550100|private fixture text/);
+});

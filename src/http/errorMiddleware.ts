@@ -1,7 +1,11 @@
 import type { ErrorRequestHandler } from 'express';
+import { StoreClosedError } from '../store/repository.js';
 import { safeLog } from '../logger.js';
 
 function classifyError(error: Error): { status: number; code: string; message: string } {
+  if (error instanceof StoreClosedError) {
+    return { status: 409, code: 'STORE_CLOSED', message: error.message };
+  }
   const text = error.message.toLowerCase();
 
   if (text.includes('invalid transition')) {

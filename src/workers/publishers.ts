@@ -41,7 +41,10 @@ class StdoutPublisher implements OutboxPublisher {
       throw new Error(`simulated publish failure for ${event.eventType}`);
     }
 
-    console.log(JSON.stringify(toPublishPayload(event)));
+    const envelope = toPublishPayload(event);
+    // Call events can contain caller contact information and free-form conversation details.
+    if (event.aggregateId.startsWith('call-')) envelope.payload = {};
+    console.log(JSON.stringify(envelope));
   }
 }
 

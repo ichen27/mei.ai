@@ -80,3 +80,25 @@ it('returns an accepted voice order even if availability changes before a retry'
     .send({ ...body, call_id: 'CA-new-call' })
     .expect(400);
 });
+
+it('refuses new orders after closing mid-call, keeps receipts and accepts orders while busy', async () => {
+  const { app, db } = createApp();
+  const send = (callId: string) => request(app)
+    .post('/api/internal/orders')
+    .set('x-internal-api-key', 'test-internal')
+    .send({
+      store_id: 'store-1', call_id: callId, customer_name: 'Casey',
+      customer_phone: '+15555550100', items: [{ item_id: 'item-burrito', qty: 1 }]
+    });
+  await db.setStoreMode('store-1', 'BUSY');
+  const accepted = await send('CA-accepted').expect(201);
+  const before = await db.listOutbox('store-1');
+  await db.setStoreMode('store-1', 'CLOSED');
+  const closed = await send('CA-mid-call').expect(409);
+  expect(closed.body.error.code).toBe('STORE_CLOSED');
+  expect((await send('CA-accepted').expect(201)).body).toEqual(accepted.body);
+  expect(await db.listOrders('store-1')).toHaveLength(1);
+  expect(await db.listOutbox('store-1')).toEqual(before);
+  await db.setStoreMode('store-1', 'OPEN');
+  await send('CA-mid-call').expect(201);
+});
