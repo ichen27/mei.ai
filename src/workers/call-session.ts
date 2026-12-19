@@ -11,6 +11,7 @@ export interface CallSessionConfig {
   storeName: string;
   callerPhone: string;
   apiBaseUrl: string;
+  callbackOrigin: string | null;
   internalApiKey: string;
   openaiApiKey: string;
   openaiModel: string;
@@ -38,6 +39,7 @@ export class CallSession {
   private config: CallSessionConfig;
   private startedAt = Date.now();
   private closed = false;
+  private redirecting = false;
 
   constructor(config: CallSessionConfig) {
     this.config = config;
@@ -92,17 +94,16 @@ export class CallSession {
       this.handleOpenAIMessage(data.toString());
     });
 
-    this.openaiWs.on('error', (err) => {
+    this.openaiWs.on('error', () => {
       safeLog('error', 'openai_ws_error', {
-        callSid: this.callSid,
-        error: err.message
+        callSid: this.callSid
       });
-      this.handleOpenAIFailure();
+      void this.handleOpenAIFailure();
     });
 
     this.openaiWs.on('close', () => {
       safeLog('info', 'openai_ws_closed', { callSid: this.callSid });
-      if (!this.closed) this.cleanup('openai_disconnect');
+      if (!this.closed && !this.redirecting) this.cleanup('openai_disconnect');
     });
 
     twilioSocket.on('message', (data) => {
@@ -114,18 +115,16 @@ export class CallSession {
       this.cleanup('caller_hangup');
     });
 
-    twilioSocket.on('error', (err) => {
+    twilioSocket.on('error', () => {
       safeLog('error', 'twilio_ws_error', {
-        callSid: this.callSid,
-        error: err.message
+        callSid: this.callSid
       });
       this.cleanup('twilio_error');
     });
 
     safeLog('info', 'call_started', {
       callSid: this.callSid,
-      storeId: this.storeId,
-      callerPhone: this.config.callerPhone
+      storeId: this.storeId
     });
   }
 
@@ -178,10 +177,16 @@ export class CallSession {
   private async handleFunctionCall(callId: string, name: string, argsJson: string): Promise<void> {
     safeLog('info', 'tool_called', {
       callSid: this.callSid,
-      tool: name
+      tool: buildToolDefinitions().some((tool) => tool.name === name) ? name : 'unknown'
     });
 
-    const result = await this.toolHandler.execute(name, argsJson);
+    let result = await this.toolHandler.execute(name, argsJson);
+    if (name === 'transfer_to_staff') {
+      const requested = await this.updateCall('transfer');
+      result = requested
+        ? JSON.stringify({ status: 'transferring' })
+        : JSON.stringify({ error: 'TRANSFER_FAILED' });
+    }
 
     if (this.openaiWs?.readyState === WebSocket.OPEN) {
       this.openaiWs.send(JSON.stringify({
@@ -197,76 +202,54 @@ export class CallSession {
     }
 
     if (name === 'end_call') {
-      await this.twilioHangup();
-    }
-
-    if (name === 'transfer_to_staff') {
-      await this.twilioTransfer();
+      await this.updateCall('hangup');
     }
   }
 
-  private async twilioHangup(): Promise<void> {
+  private async updateCall(kind: 'hangup' | 'transfer' | 'error_redirect'): Promise<boolean> {
+    const fail = async (category: 'configuration' | 'network' | 'http', status?: number) => {
+      safeLog('error', `twilio_${kind}_failed`, { callSid: this.callSid, category, status });
+      if (kind !== 'hangup') await this.toolHandler.reportRedirectFailure(kind, category, status);
+      return false;
+    };
+    const body = new URLSearchParams();
+    if (kind === 'hangup') {
+      body.set('Status', 'completed');
+    } else {
+      if (!this.config.callbackOrigin) return fail('configuration');
+      const path = kind === 'transfer' ? 'twiml-transfer' : 'twiml-error';
+      const callback = new URL(`/api/telephony/${path}`, this.config.callbackOrigin);
+      if (kind === 'transfer') callback.searchParams.set('store_id', this.storeId);
+      body.set('Url', callback.href);
+    }
+
+    const { twilioAccountSid, twilioAuthToken } = this.config;
+    const url = `https://api.twilio.com/2010-04-01/Accounts/${twilioAccountSid}/Calls/${this.callSid}.json`;
     try {
-      const url = `https://api.twilio.com/2010-04-01/Accounts/${this.config.twilioAccountSid}/Calls/${this.callSid}.json`;
-      await fetch(url, {
+      const response = await fetch(url, {
         method: 'POST',
         headers: {
-          'Authorization': 'Basic ' + Buffer.from(
-            `${this.config.twilioAccountSid}:${this.config.twilioAuthToken}`
-          ).toString('base64'),
+          Authorization: 'Basic ' + Buffer.from(`${twilioAccountSid}:${twilioAuthToken}`).toString('base64'),
           'Content-Type': 'application/x-www-form-urlencoded'
         },
-        body: 'Status=completed'
+        body: body.toString(),
+        signal: AbortSignal.timeout(5000)
       });
-    } catch (err) {
-      safeLog('error', 'twilio_hangup_failed', {
-        callSid: this.callSid,
-        error: err instanceof Error ? err.message : 'unknown'
-      });
+      if (!response.ok) return fail('http', response.status);
+      return true;
+    } catch {
+      return fail('network');
     }
   }
 
-  private async twilioTransfer(): Promise<void> {
+  private async handleOpenAIFailure(): Promise<void> {
+    if (this.closed || this.redirecting) return;
+    this.redirecting = true;
     try {
-      const twimlUrl = `${this.config.apiBaseUrl}/api/telephony/twiml-transfer?store_id=${this.storeId}`;
-      const url = `https://api.twilio.com/2010-04-01/Accounts/${this.config.twilioAccountSid}/Calls/${this.callSid}.json`;
-      await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Basic ' + Buffer.from(
-            `${this.config.twilioAccountSid}:${this.config.twilioAuthToken}`
-          ).toString('base64'),
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        body: `Url=${encodeURIComponent(twimlUrl)}`
-      });
-    } catch (err) {
-      safeLog('error', 'twilio_transfer_failed', {
-        callSid: this.callSid,
-        error: err instanceof Error ? err.message : 'unknown'
-      });
+      await this.updateCall('error_redirect');
+    } finally {
+      this.cleanup('openai_failure');
     }
-  }
-
-  private handleOpenAIFailure(): void {
-    const twimlUrl = `${this.config.apiBaseUrl}/api/telephony/twiml-error`;
-    const url = `https://api.twilio.com/2010-04-01/Accounts/${this.config.twilioAccountSid}/Calls/${this.callSid}.json`;
-    fetch(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Basic ' + Buffer.from(
-          `${this.config.twilioAccountSid}:${this.config.twilioAuthToken}`
-        ).toString('base64'),
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: `Url=${encodeURIComponent(twimlUrl)}`
-    }).catch((err) => {
-      safeLog('error', 'twilio_error_redirect_failed', {
-        callSid: this.callSid,
-        error: err instanceof Error ? err.message : 'unknown'
-      });
-    });
-    this.cleanup('openai_failure');
   }
 
   cleanup(reason: string): void {

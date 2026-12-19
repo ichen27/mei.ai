@@ -36,3 +36,37 @@ describe('App login', () => {
     });
   });
 });
+
+it('shows failed call actions to staff on replay and live delivery', async () => {
+  class Socket {
+    static current: Socket;
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    constructor() { Socket.current = this; }
+    close() {}
+  }
+  vi.stubGlobal('WebSocket', Socket);
+  vi.stubGlobal('AudioContext', class {
+    createOscillator() { return { frequency: {}, connect() {}, start() {}, stop() {} }; }
+  });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+    Response.json(url.includes('/events?')
+      ? { events: [{ id: 12, eventType: 'CallFallbackFailed' }] }
+      : { orders: [] })));
+  localStorage.setItem('staff-ui-session', JSON.stringify({ storeId: 'store-1', token: 'test' }));
+  try {
+    render(<App />);
+    Socket.current.onopen?.();
+    expect(await screen.findByRole('alert')).toHaveTextContent('fallback message failed');
+    fireEvent.click(screen.getByText('Dismiss'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    Socket.current.onmessage?.({ data: JSON.stringify({
+      store_id: 'store-1', event_id: 13, event_type: 'CallHandoffFailed'
+    }) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('staff transfer failed');
+  } finally {
+    cleanup();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});

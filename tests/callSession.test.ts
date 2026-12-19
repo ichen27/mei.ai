@@ -12,6 +12,7 @@ describe('CallSession', () => {
       storeName: 'Test Store',
       callerPhone: '+15559876543',
       apiBaseUrl: 'http://localhost:3000',
+      callbackOrigin: 'https://voice.example.test',
       internalApiKey: 'test-key',
       openaiApiKey: 'sk-test',
       openaiModel: 'gpt-4o-realtime-preview',

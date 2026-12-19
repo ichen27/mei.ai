@@ -107,7 +107,34 @@ Rollback Strategy:
 
 ## NOW (READY + APPROVED)
 
-<!-- Approved items go here -->
+### BUG-1219 — Reliable restaurant intake and telephone handoffs
+
+Type: BUG
+ID: BUG-1219
+Priority: HIGH
+Risk: HIGH
+
+Approval: APPROVED
+Status: DONE
+Blocking: None
+
+Created: 2026-12-19
+Last updated: 2026-12-19
+
+Context:
+- A new order could be written after closing. Transfers and fallback redirects used the internal API address and ignored provider failures.
+
+Goal:
+- Keep existing receipts retrievable, decline new orders after closure, and make failed handoffs visible without exposing caller details.
+
+In Scope:
+- Guard both storage implementations, configure public callback URLs, test negative paths and pin existing CI actions with read-only permissions.
+
+Out of Scope:
+- Deployment and real provider calls.
+
+Acceptance:
+- Exercise mode changes, retries, transfer failures, redaction and fallback redirects with synthetic fixtures. Run local CI and PostgreSQL integration tests.
 
 ---
 ## QUEUE (TRIAGE / READY but not approved)

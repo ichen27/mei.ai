@@ -1,5 +1,5 @@
 import type { CallSession, MenuItem, Order, OrderEvent, OrderStatus, OutboxEvent, OutboxStatus, Store, StoreMode } from '../types.js';
-import type { AppRepository, CreateOrderInput, OutboxPublishResult, UpdateOrderStatusInput } from './repository.js';
+import { StoreClosedError, type AppRepository, type CreateOrderInput, type OutboxPublishResult, type UpdateOrderStatusInput } from './repository.js';
 import { configuredUsers } from '../auth/config.js';
 import type { AuthCredentialRecord } from '../auth/types.js';
 
@@ -88,6 +88,9 @@ export class MemoryStore implements AppRepository {
       if (!existing) throw new Error('idempotency key points to missing order');
       return existing;
     }
+
+    // Keep this check and insertion synchronous, after replaying an existing receipt.
+    if (this.stores.get(input.storeId)?.mode === 'CLOSED') throw new StoreClosedError();
 
     const now = new Date().toISOString();
     const orderId = `order-${this.orderSeq}`;

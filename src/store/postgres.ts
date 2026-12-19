@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import type { CallSession, MenuItem, Order, OrderEvent, OrderItemInput, OrderStatus, OutboxEvent, OutboxStatus, Store, StoreMode } from '../types.js';
-import type { AppRepository, CreateOrderInput, OutboxPublishResult, UpdateOrderStatusInput } from './repository.js';
+import { StoreClosedError, type AppRepository, type CreateOrderInput, type OutboxPublishResult, type UpdateOrderStatusInput } from './repository.js';
 import type { AuthCredentialRecord } from '../auth/types.js';
 
 const STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
@@ -382,6 +382,11 @@ export class PostgresStore implements AppRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Serialize with mode changes while allowing other orders to proceed concurrently.
+      // Look up the receipt after acquiring the lock in case another order just committed.
+      const store = await client.query<{ mode: StoreMode }>(
+        'SELECT mode FROM stores WHERE id = $1 FOR SHARE', [input.storeId]
+      );
       const idem = await client.query<{ order_id: string }>(
         'SELECT order_id FROM idempotency_keys WHERE store_id = $1 AND key = $2',
         [input.storeId, input.idempotencyKey]
@@ -395,6 +400,8 @@ export class PostgresStore implements AppRepository {
         await client.query('COMMIT');
         return existing;
       }
+
+      if (store.rows[0]?.mode === 'CLOSED') throw new StoreClosedError();
 
       const orderId = randomUUID();
       const created = await client.query<OrderRow>(

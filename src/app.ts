@@ -1,6 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { twilioCallbackOrigin } from './workers/callback-origin.js';
 import { OrderService } from './orderService.js';
 import { priceMenuOrder, MenuOrderError } from './menuOrder.js';
 import type { OrderStatus, StoreMode } from './types.js';
@@ -542,7 +543,8 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
-    const callWorkerHost = process.env.CALL_WORKER_HOST ?? `localhost:${process.env.PORT ?? 3000}`;
+    const callback = twilioCallbackOrigin(process.env);
+    const callWorkerHost = process.env.CALL_WORKER_HOST || (callback ? new URL(callback).host : `localhost:${process.env.PORT ?? 3000}`);
     const protocol = callWorkerHost.includes('localhost') ? 'ws' : 'wss';
     res.type('text/xml').send(
       `<?xml version="1.0" encoding="UTF-8"?>` +
@@ -559,8 +561,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
     safeLog('info', 'twiml_answer', {
       callSid,
-      storeId: store.id,
-      callerPhone: callerNumber
+      storeId: store.id
     });
   }));
 

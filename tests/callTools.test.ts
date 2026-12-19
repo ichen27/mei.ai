@@ -66,6 +66,13 @@ describe('CallToolHandler', () => {
   });
 
   describe('create_order', () => {
+    it('tells the caller when the store closes during checkout', async () => {
+      mockFetch.mockResolvedValueOnce(Response.json({ error: { code: 'STORE_CLOSED' } }, { status: 409 }));
+      const result = JSON.parse(await handler.execute('create_order', '{"items":[]}'));
+      expect(result.error).toBe('STORE_CLOSED');
+      expect(result.message).toContain('No order was placed');
+    });
+
     it('posts simplified order to internal endpoint', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,

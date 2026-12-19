@@ -10,6 +10,7 @@ describe('call worker server', () => {
     const { server } = createCallWorkerServer({
       port: 0,
       apiBaseUrl: 'http://localhost:3000',
+      callbackOrigin: 'https://voice.example.test',
       internalApiKey: 'test',
       openaiApiKey: 'sk-test',
       openaiModel: 'gpt-4o-realtime-preview',

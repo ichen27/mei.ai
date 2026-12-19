@@ -1,5 +1,11 @@
 # Decisions
 
+## 2026-12-19 — Store mode and callback boundaries
+
+- Hold a shared PostgreSQL lock on the store during creation. A concurrent mode change waits for an in-progress order. A new order waits for a pending mode change. Resolve existing idempotency keys before applying the closed-store rule.
+- Configure the public TwiML API origin separately because a private API URL or a dedicated media host cannot be assumed to serve public HTTP callbacks.
+- Report request failures through the existing staff event stream. Preserve the call ID and failure category in logs, excluding response bodies and raw exception text.
+
 ## 2026-02-22 - Adopt Minimal-Core Agent Workflow Scaffold (ADR-0001)
 
 - Status: accepted

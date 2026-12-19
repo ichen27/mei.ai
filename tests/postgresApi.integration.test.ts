@@ -121,6 +121,27 @@ describeIfDb('Postgres API integration', () => {
 
     await request(app).get('/api/stores/store-1/events').set('Authorization', `Bearer ${token}`).expect(403);
   });
+  it('returns existing orders after closure but writes no new orders or outbox events', async () => {
+    process.env.INTERNAL_API_KEY = 'pg-internal-test';
+    const { app, db } = createApp();
+    const send = (callId: string) => request(app).post('/api/internal/orders')
+      .set('x-internal-api-key', 'pg-internal-test')
+      .send({ store_id: 'store-1', call_id: callId, customer_name: 'Casey',
+        customer_phone: '+15555550100', items: [{ item_id: 'item-burrito', qty: 1 }] });
+    const originalMode = await db.getStoreMode('store-1');
+    try {
+      await db.setStoreMode('store-1', 'BUSY');
+      const accepted = await send('CA-before').expect(201);
+      await db.setStoreMode('store-1', 'CLOSED');
+      const before = await db.listOutbox('store-1');
+      const declined = await send('CA-after').expect(409);
+      expect(declined.body.error.code).toBe('STORE_CLOSED');
+      expect((await send('CA-before').expect(201)).body).toEqual(accepted.body);
+      expect(await db.listOrders('store-1')).toHaveLength(1);
+      expect(await db.listOutbox('store-1')).toEqual(before);
+    } finally { await db.setStoreMode('store-1', originalMode); }
+  });
+
   it('replays accepted voice orders after availability changes and concurrent submission', async () => {
     process.env.INTERNAL_API_KEY = 'pg-internal-test';
     const { app, db } = createApp();

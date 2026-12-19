@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-19 — Restaurant intake and call handoffs
+
+- Closed restaurants decline new orders and keep already accepted receipts available for retries.
+- Configure `TWILIO_CALLBACK_ORIGIN` for telephone deployments. Staff receive alerts if a transfer or fallback request fails.
+- Call failure logs retain identifiers and outcomes without caller details. CI uses pinned actions and read-only repository permissions.
+
 ## 2026-11-19 — Browser check runner
 
 ### Fixed

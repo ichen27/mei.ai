@@ -132,6 +132,10 @@ Notes:
 
 ## Orders
 
+Both `POST /api/orders` and `POST /api/internal/orders` return HTTP 409 with
+`error.code = STORE_CLOSED` for new orders when the restaurant is closed.
+A previously accepted key still returns its original receipt. BUSY allows orders.
+
 ### POST `/api/orders` (Voice Service)
 Headers:
 - `Idempotency-Key: <string>`

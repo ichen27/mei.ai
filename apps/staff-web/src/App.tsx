@@ -119,6 +119,7 @@ export function App() {
   const [rejectNote, setRejectNote] = useState('');
   const [promisedTime, setPromisedTime] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [callAlert, setCallAlert] = useState<string | null>(null);
   const [actionInfo, setActionInfo] = useState<string | null>(null);
   const [unreadOrderIds, setUnreadOrderIds] = useState<string[]>([]);
 
@@ -148,10 +149,10 @@ export function App() {
       reconnectRef,
       pollingRef,
       lastEventIdRef,
-      async (eventId) => {
-        if (eventId > lastEventIdRef.current) {
-          lastEventIdRef.current = eventId;
-          saveCursor(session.storeId, eventId);
+      async (eventId, eventType) => {
+        if (eventType === 'CallHandoffFailed' || eventType === 'CallFallbackFailed') {
+          const action = eventType === 'CallHandoffFailed' ? 'staff transfer' : 'fallback message';
+          setCallAlert(`Phone event #${eventId}: the ${action} failed. Check the call log.`);
         }
         beep();
         await loadOrders(session, setOrders, setUnreadOrderIds, loadUnread(session.storeId), (nextUnread) => {
@@ -182,6 +183,7 @@ export function App() {
           <button
             onClick={() => {
               localStorage.removeItem(SESSION_KEY);
+              setCallAlert(null);
               setSession(null);
             }}
           >
@@ -190,6 +192,11 @@ export function App() {
         </div>
       </header>
 
+      {callAlert ? (
+        <div role="alert" className="error">
+          {callAlert} <button onClick={() => setCallAlert(null)}>Dismiss</button>
+        </div>
+      ) : null}
       {actionError ? <p className="error">{actionError}</p> : null}
       {actionInfo ? <p className="info">{actionInfo}</p> : null}
 
@@ -504,7 +511,7 @@ function connectRealtime(
   reconnectRef: MutableRefObject<number | undefined>,
   pollingRef: MutableRefObject<number | undefined>,
   lastEventIdRef: MutableRefObject<number>,
-  onEvent: (eventId: number) => Promise<void>
+  onEvent: (eventId: number, eventType: string) => Promise<void>
 ) {
   setConnection('CONNECTING');
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -514,11 +521,11 @@ function connectRealtime(
   const startPolling = () => {
     if (pollingRef.current) return;
     pollingRef.current = window.setInterval(() => {
-      void replaySince(session, lastEventIdRef.current, async (eventId) => {
+      void replaySince(session, lastEventIdRef.current, async (eventId, eventType) => {
         if (eventId > lastEventIdRef.current) {
           lastEventIdRef.current = eventId;
           saveCursor(session.storeId, eventId);
-          await onEvent(eventId);
+          await onEvent(eventId, eventType);
         }
       });
     }, 7000);
@@ -534,11 +541,11 @@ function connectRealtime(
   ws.onopen = () => {
     setConnection('CONNECTED');
     stopPolling();
-    void replaySince(session, lastEventIdRef.current, async (eventId) => {
+    void replaySince(session, lastEventIdRef.current, async (eventId, eventType) => {
       if (eventId > lastEventIdRef.current) {
         lastEventIdRef.current = eventId;
         saveCursor(session.storeId, eventId);
-        await onEvent(eventId);
+        await onEvent(eventId, eventType);
       }
     });
   };
@@ -560,7 +567,7 @@ function connectRealtime(
       if (event.store_id === session.storeId && event.event_id > lastEventIdRef.current) {
         lastEventIdRef.current = event.event_id;
         saveCursor(session.storeId, event.event_id);
-        void onEvent(event.event_id);
+        void onEvent(event.event_id, event.event_type);
       }
     } catch {
       // no-op; invalid envelope ignored
@@ -568,14 +575,14 @@ function connectRealtime(
   };
 }
 
-async function replaySince(session: Session, sinceId: number, onEvent: (eventId: number) => Promise<void>): Promise<void> {
+async function replaySince(session: Session, sinceId: number, onEvent: (eventId: number, eventType: string) => Promise<void>): Promise<void> {
   const response = await fetch(`/api/stores/${encodeURIComponent(session.storeId)}/events?since_id=${sinceId}`, {
     headers: { authorization: `Bearer ${session.token}` }
   });
   if (!response.ok) return;
-  const body = (await response.json()) as { events: Array<{ id: number }> };
+  const body = (await response.json()) as { events: Array<{ id: number; eventType: string }> };
   for (const event of body.events) {
-    await onEvent(event.id);
+    await onEvent(event.id, event.eventType);
   }
 }
 
